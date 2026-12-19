@@ -5,11 +5,27 @@ game.reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const bind=game.bindUI;
 game.bindUI=function(){
  bind.call(this);
- document.getElementById('drill').onclick=()=>this.startPractice();
- document.getElementById('dock').onclick=()=>{this.state='menu';this.gameoverScreen.classList.add('hidden');this.menuScreen.classList.remove('hidden');document.getElementById('startBtn').focus()};
+ const drill=document.getElementById('drill'),dock=document.getElementById('dock');
+ if(drill)drill.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();this.startPractice()});
+ if(dock)dock.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();this.backToPort()});
+};
+game.backToPort=function(){
+ this.state='menu';this.choosing=false;
+ this.gameoverScreen.classList.add('hidden');
+ this.menuScreen.classList.remove('hidden');
+ this.hud.classList.add('hidden');
+ const b=document.getElementById('startBtn');if(b)b.focus();
 };
 game.startPractice=function(){
- this.startGame(1);this.practice=true;this.totalLevels=1;this.submarinesTotal=1;this.queue=[];this.wave=1;this.seaMines=[];this.lives=5;this.updateHUD();
+ this.startGame(1);
+ this.practice=true;this.totalLevels=1;this.submarinesTotal=1;
+ this.queue=[];this.wave=1;this.seaMines=[];this.lives=5;
+ this.bossSpawned=true;this.bossWarningActive=false;
+ this.menuScreen.classList.add('hidden');
+ this.gameoverScreen.classList.add('hidden');
+ this.hud.classList.remove('hidden');
+ if(!this.flagship)this._spawnBossEntity();
+ this.updateHUD();
 };
 const spawn=game._spawnBossEntity;
 game._spawnBossEntity=function(){
