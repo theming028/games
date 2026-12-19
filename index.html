@@ -5,6 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>潜艇大战 - Submarine War</title>
     <style>
+        :root {
+            --game-font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
+        }
+        *, *::before, *::after { font-family: var(--game-font) !important; }
         * {
             margin: 0;
             padding: 0;
@@ -862,7 +866,9 @@
                             <ul>
                                 <li>操控海面战舰,轰炸海底潜艇</li>
                                 <li>← → 或 A/D 键移动战舰</li>
-                                <li>空格键投掷深水炸弹</li>
+                                <li>长按空格连续投弹，松开停火。N 键扫描，冷却 9 秒。</li>
+                                <li>青色菱形是保护目标。直击扣 20–50 分（最低 0 分）并断连击，背景小鱼不计。</li>
+                                <li>安全通过 +30 分；声呐标记后安全通过 +50 分并获得护盾。</li>
                                 <li>Enter键开始/重新开始游戏</li>
                             </ul>
                         </div>
@@ -878,7 +884,7 @@
                             <h3>📊 关卡系统</h3>
                             <ul>
                                 <li>共10关,击毁所有潜艇后自动升级</li>
-                                <li>每关击毁70%潜艇后,金色Boss入场</li>
+                                <li>清空各波潜艇后迎战旗舰。橙色虚线为来袭路线，青色方框为声呐预测点。</li>
                                 <li>关卡越高,潜艇数量和难度递增</li>
                                 <li>击沉Boss才能过关</li>
                             </ul>
@@ -925,11 +931,18 @@
                 <div class="bubble-particle"></div>
                 <div class="bubble-particle"></div>
                 <div class="screen-card">
-                    <span class="screen-icon">⚓</span>
+                    <div class="port-art" aria-hidden="true"><div class="vessel"></div></div>
+                    <div class="mast"><b>▰ ▰ ▰　联合舰队　/　北海指挥部</b><span>TACTICAL COMMAND　　●　通讯在线</span></div>
+                    <div class="scope" aria-hidden="true"><span></span></div>
+                    <div class="eyebrow">OPERATION　/　SILENT TIDE</div>
                     <h1 class="screen-title">潜艇大战</h1>
-                    <p class="screen-subtitle">操控战舰 · 歼灭深海潜艇 · 保卫海疆</p>
+                    <h2 class="call">静海护航 <span> /　十段航线</span></h2>
+                    <p class="orders">敌方潜艇潜入鲸群迁徙带。清除封锁，<br>让海洋生物安全穿过交火区。</p>
+                    <p class="screen-subtitle">左右移动　·　空格投弹　·　N 声呐标记</p>
+                    <div class="registry">DDG　/　07　　　远潮号　·　护航驱逐舰</div>
                     <div class="screen-divider"></div>
                     <button id="startBtn" class="btn" tabindex="0">开始作战</button>
+                    <button class="drill" id="drill" type="button">旗舰演练　/　直接挑战 Boss</button>
                     <div class="controls-grid">
                         <div class="control-row">
                             <span class="key-badge">← →</span>
@@ -995,6 +1008,7 @@
                         </div>
                     </div>
                     <button id="restartBtn" class="btn btn-restart" tabindex="0">重新开始</button>
+                    <button class="drill" id="dock" type="button">返回母港</button>
                 </div>
                 <div class="screen-footer">SUBMARINE WAR</div>
             </div>
@@ -1002,6 +1016,9 @@
     </div>
 
     <script>
+        const gameFont = typeof getComputedStyle === 'function'
+            ? getComputedStyle(document.documentElement).getPropertyValue('--game-font').trim()
+            : 'sans-serif';
         // 音效管理器
         class SoundManager {
             constructor() {
@@ -1560,10 +1577,9 @@
         // 游戏主类
         class Game {
             constructor() {
-                this.canvas = document.getElementById('gameCanvas');
-                this.ctx = this.canvas.getContext('2d');
-                this.canvas.width = window.innerWidth;
-                this.canvas.height = window.innerHeight;
+                this.surface = document.getElementById('gameCanvas');
+                this.ctx = this.surface.getContext('2d');
+                this.canvas = {width:innerWidth,height:innerHeight};
                 
                 this.state = 'menu';
                 this.score = 0;
@@ -1596,10 +1612,8 @@
                 this.bindUI();
                 this.setupInput();
                 
-                window.addEventListener('resize', () => {
-                    this.canvas.width = window.innerWidth;
-                    this.canvas.height = window.innerHeight;
-                });
+                this.resizeBattle();
+                window.addEventListener('resize', () => this.resizeBattle());
                 
                 for(let i = 0; i < 8; i++) {
                     this.clouds.push({
@@ -1761,6 +1775,7 @@
                 
                 // 添加回车键和空格键支持
                 window.addEventListener('keydown', (e) => {
+                    if(e.target.id==='drill'||e.target.id==='dock')return;
                     if(e.key === 'Enter' || e.key === ' ') {
                         if(this.state === 'menu') {
                             e.preventDefault(); // 防止空格滚动页面
@@ -1791,14 +1806,14 @@
                             e.preventDefault();
                             this.togglePause();
                         } else {
-                            this.player.dropBomb();
+                            this.fireBuffer = 8;
                         }
                     }
                     // 隐藏彩蛋: 按N键触发声纳扫描(显示所有潜艇位置3秒, 30秒冷却)
                     if((e.key === 'n' || e.key === 'N') && this.state === 'playing' && !this.isPaused) {
                         if(this.sonarScanCooldown <= 0 && this.sonarScanTimer <= 0) {
                             this.sonarScanTimer = 180; // 3秒
-                            this.sonarScanCooldown = 1800; // 30秒冷却
+                            this.sonarScanCooldown = 540; // 9 秒后可再次扫描
                             this.soundManager.playSonar();
                         }
                     }
@@ -1822,6 +1837,7 @@
                 this.state = 'playing';
                 this.score = 0;
                 this.lives = 3;
+                this.practice=false;
                 this.level = startLevel; // 使用传入的关卡数
                 this.totalLevels = 10;
                 this.totalKills = 0; // 全局累计击沉数(用于武器升级)
@@ -1855,10 +1871,7 @@
                 this.scorePopups = [];
                 this.heartbeatTimer = 0;
                 
-                // 优化:减少海洋生物数量
-                for(let i = 0; i < 1; i++) { // 从2改为1
-                    this.octopuses.push(new Octopus(this));
-                }
+                this.rescued=0;this.mistakes=0;this.tags=0;
                 for(let i = 0; i < 2; i++) { // 优化:从3减为2
                     this.fishSchools.push(new FishSchool(this));
                 }
@@ -1901,7 +1914,7 @@
                     // 速度加成只在生成时应用一次
                     sub.speed *= (1 + this.level * 0.1);
                     
-                    this.submarines.push(sub);
+                    this.enqueueSub(sub,i);
                 }
                 
                 this.menuScreen.classList.add('hidden');
@@ -1941,7 +1954,8 @@
 
             restartGame() {
                 // 从失败时的当前关卡重新开始(不是第1关)
-                this.startGame(this.savedLevel || 1);
+                if(this.practice)this.startPractice();
+                else this.startGame(this.savedLevel || 1);
             }
 
             // 暂停/继续游戏
@@ -1977,7 +1991,7 @@
             gameOver() {
                 this.state = 'gameover';
                 this.savedLevel = this.level; // 保存当前关卡,用于重新开始
-                if(this.score > this.highScore) {
+                if(!this.practice && this.score > this.highScore) {
                     this.highScore = this.score;
                     localStorage.setItem('submarineWarHighScore', this.highScore);
                 }
@@ -2164,7 +2178,7 @@
                 if(wb) {
                     const wl = this.player ? this.player.weaponLevel : 1;
                     const names = {1: 'W1 深水炸弹', 2: 'W2 双发齐射', 3: 'W3 追踪鱼雷'};
-                    wb.textContent = names[wl] || `W${wl}`;
+                    wb.textContent = this.loadout===3?'速射弹仓':names[wl].slice(3);
                     wb.className = 'hud-weapon' + (wl >= 3 ? ' lv3' : wl >= 2 ? ' lv2' : '');
                 }
             }
@@ -2255,7 +2269,7 @@
             showVictory() {
                 this.state = 'gameover';
                 this.savedLevel = 1; // 通关后重置为第1关
-                if(this.score > this.highScore) {
+                if(!this.practice && this.score > this.highScore) {
                     this.highScore = this.score;
                     localStorage.setItem('submarineWarHighScore', this.highScore);
                 }
@@ -2402,7 +2416,7 @@
                         // 修复:速度加成只在生成时应用一次,不累积
                         sub.speed *= (1 + this.level * 0.1);
                         
-                        this.submarines.push(sub);
+                        this.enqueueSub(sub,i);
                     }
                     
                     // 重新生成火山(每关一座新火山)
@@ -2494,7 +2508,8 @@
                 if(this.submarines.length === 0) this.checkLevelUp();
                 
                 // 需求2:动态生成Boss(在关剩余30%潜艇时)
-                if(!this.bossSpawned && this.submarinesDestroyed >= this.bossSpawnThreshold) {
+                if(!this.transitioning && !this.bossSpawned && this.submarinesDestroyed >= this.submarinesTotal-1) {
+                    this.sonarScanCooldown=0;
                     this.spawnLevelBoss();
                     this.bossSpawned = true;
                 }
@@ -2682,6 +2697,7 @@
             }
             
             checkCollisions() {
+                this.checkWildlife();
                 // 炸弹击中潜艇
                 for(let i = this.bombs.length - 1; i >= 0; i--) {
                     const bomb = this.bombs[i];
@@ -2702,6 +2718,7 @@
                                     this.explosions.push(new Explosion(sub.x, sub.y, 'normal'));
                                     // 潜艇被击中抖动
                                     sub.hitShake = 15;
+                                    this.burst(bomb.x,sub.y,'hit');
                                     sub.hitShakeIntensity = 6;
                                     
                                     // 添加命中飘字
@@ -2734,7 +2751,7 @@
                                     sub.sinkDelay = 50; // Boss爆炸持续70帧,延迟50帧后开始下沉
                                     this.submarinesDestroyed++;
                                     this.totalKills++;
-                                    this.checkWeaponUpgrade(true);
+                                    this.burst(sub.x,sub.y,'final');
                                     this.soundManager.playScore(this.combo);
                                     this.updateHUD();
                                     this.checkLevelUp();
@@ -2766,7 +2783,7 @@
                                 sub.sinkDelay = 35; // 普通爆炸40帧,延迟35帧后开始下沉
                                 this.submarinesDestroyed++;
                                 this.totalKills++;
-                                this.checkWeaponUpgrade(false);
+                                this.burst(sub.x,sub.y,'hull');
                                 this.soundManager.playScore(this.combo);
                                 this.updateHUD();
                                 this.checkLevelUp();
@@ -2791,6 +2808,9 @@
                 for(let i = this.torpedoes.length - 1; i >= 0; i--) {
                     const torpedo = this.torpedoes[i];
                     if(!this.player.sinking && this.checkCollision(torpedo, this.player)) {
+                        if(this.guard>0){this.torpedoes.splice(i,1);continue;}
+                        this.guard=72;
+                        if(!this.player.shieldActive){this.levelHitCount++;this.noDamageLevel=false;}
                         // 检查是否有护盾
                         if(this.player.shieldActive) {
                             this.player.shieldActive = false; // 消耗护盾
@@ -2824,6 +2844,8 @@
                     const mine = this.seaMines[i];
                     // 水雷碰到玩家: 只有在海面时才能碰撞军舰
                     if(mine.isAtSurface() && !this.player.sinking && this.checkCollision(mine, this.player)) {
+                        if(this.guard>0){this.seaMines.splice(i,1);continue;}
+                        this.guard=72;
                         if(this.player.shieldActive) {
                             this.player.shieldActive = false;
                             this.explosions.push(new Explosion(mine.x, mine.y, 'normal'));
@@ -2893,6 +2915,11 @@
                 const ry = (obj1.height + obj2.height) / 4;
                 
                 // 椭圆碰撞公式: (dx/rx)^2 + (dy/ry)^2 <= 1
+                if(obj1 instanceof Bomb && obj2 instanceof Submarine){
+                    if(obj2.diving && !this.sonarScanTimer)return false;
+                    const r=obj2.isLevelBoss && obj2.phase===3 && !obj2.exposed ? 0.26 : 0.45;
+                    return (dx/(obj2.width*r+obj1.width*.4))**2+(dy/(obj2.height*.4+obj1.height*.4))**2<=1;
+                }
                 return (dx * dx) / (rx * rx) + (dy * dy) / (ry * ry) <= 1;
             }
 
@@ -2927,6 +2954,7 @@
                     this.octopuses.forEach(o => o.draw(this.ctx));
                     this.fishSchools.forEach(f => f.draw(this.ctx));
                     this.submarines.forEach(sub => sub.draw(this.ctx));
+                    this.drawWildlife();
                     this.player.draw(this.ctx);
                     this.bombs.forEach(bomb => bomb.draw(this.ctx));
                     this.torpedoes.forEach(torpedo => torpedo.draw(this.ctx));
@@ -2956,29 +2984,7 @@
 
                     this.ctx.restore(); // 恢复海底抖动平移
 
-                    // Boss警告闪烁覆盖层（最顶层）
-                    if(this.bossWarningActive) {
-                        const flashOn = Math.floor(this.bossWarningFlash / 15) % 2 === 0;
-                        if(flashOn) {
-                            this.ctx.save();
-                            // 红色半透明遮罩
-                            this.ctx.fillStyle = 'rgba(180, 0, 0, 0.18)';
-                            this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
-                            // 警告文字
-                            const cx = this.canvas.width / 2;
-                            const cy = this.canvas.height / 2;
-                            this.ctx.font = 'bold 48px Arial';
-                            this.ctx.textAlign = 'center';
-                            this.ctx.textBaseline = 'middle';
-                            this.ctx.fillStyle = '#ff3333';
-                            this.ctx.shadowColor = '#ff0000';
-                            this.ctx.shadowBlur = 30;
-                            this.ctx.fillText('⚠ 注意，核潜艇来袭！', cx, cy);
-                            this.ctx.shadowBlur = 15;
-                            this.ctx.fillText('⚠ 注意，核潜艇来袭！', cx, cy);
-                            this.ctx.restore();
-                        }
-                    }
+                    this.drawTactics();
 
                     // 残血红色脉动覆盖层(生命<=1时)
                     if(this.lives <= 1 && !this.player.sinking) {
@@ -3009,7 +3015,7 @@
                             this.ctx.strokeRect(sub.x - sub.width / 2 - 4, sub.y - sub.height / 2 - 4, sub.width + 8, sub.height + 8);
                             // 显示距离
                             const dist = Math.floor(Math.sqrt((sub.x - this.player.x) ** 2 + (sub.y - this.player.y) ** 2));
-                            this.ctx.font = '10px Arial';
+                            this.ctx.font = '10px ' + gameFont;
                             this.ctx.fillStyle = `rgba(0, 255, 100, ${0.8 * scanAlpha})`;
                             this.ctx.textAlign = 'center';
                             this.ctx.fillText(`${dist}px`, sub.x, sub.y - sub.height / 2 - 8);
@@ -3533,15 +3539,15 @@
 
             dropBomb() {
                 if(this.fireCooldown > 0) return;
-                this.fireCooldown = 25;
+                this.reload = this.game.loadout===3 ? 13 : this.weaponLevel===3 ? 32 : 25;
+                this.fireCooldown = this.firepowerBoost > 0 ? Math.ceil(this.reload/2) : this.reload;
+                this.game.burst(this.x,136,'splash');
                 this.game.soundManager.playBombDrop();
                 
                 if(this.weaponLevel === 1) {
                     this.game.bombs.push(new Bomb(this.x, this.y + this.height / 2, this.game));
                 } else if(this.weaponLevel === 2) {
-                    // 双发齐射: 左右各偏12px
-                    this.game.bombs.push(new Bomb(this.x - 12, this.y + this.height / 2, this.game));
-                    this.game.bombs.push(new Bomb(this.x + 12, this.y + this.height / 2, this.game));
+                    for(const dx of [-42,42])this.game.bombs.push(new Bomb(this.x+dx,this.y+this.height/2,this.game));
                 } else if(this.weaponLevel >= 3) {
                     // 追踪鱼雷
                     this.game.bombs.push(new HomingBomb(this.x, this.y + this.height / 2, this.game));
@@ -5893,13 +5899,13 @@
                 
                 // 如果有自定义文字(如'HIT!')
                 if(this.text) {
-                    ctx.font = 'bold 28px Arial';
+                    ctx.font = 'bold 28px ' + gameFont;
                     ctx.textAlign = 'center';
                     ctx.fillStyle = '#ff4444';
                     ctx.fillText(this.text, 0, 0);
                 } else {
                     const fontSize = this.combo > 0 ? 24 + Math.min(this.combo * 2, 20) : 20;
-                    ctx.font = `bold ${fontSize}px Arial`;
+                    ctx.font = `bold ${fontSize}px ${gameFont}`;
                     ctx.textAlign = 'center';
                     
                     if(this.combo >= 10) {
@@ -5914,7 +5920,7 @@
                     
                     // 连击提示
                     if(this.combo > 0) {
-                        ctx.font = 'bold 16px Arial';
+                        ctx.font = 'bold 16px ' + gameFont;
                         ctx.fillStyle = '#ffff00';
                         ctx.fillText(`${this.combo} COMBO!`, 0, -25);
                     }
@@ -6000,5 +6006,22 @@
             const game = new Game();
         });
     </script>
+    <!-- 性能与2.5D立体资产层：在核心游戏脚本之后加载，保持单文件入口可直接运行 -->
+    <script src="assets/atlases/frames.js"></script>
+    <script src="js/performance-layer.js"></script>
+    <script src="js/deep-sea.js"></script>
+    <dialog id="refit" aria-labelledby="refitTitle">
+      <small>01　/　FIELD REFIT</small><h2 id="refitTitle">选择本关武装</h2>
+      <section>
+        <button data-kit="1"><i>01　//　DUPLEX</i><strong>双发齐射</strong>左右各投一枚，覆盖更宽</button>
+        <button data-kit="2"><i>02　//　SEEKER</i><strong>追踪鱼雷</strong>近距离修正方向，装填较慢</button>
+        <button data-kit="3"><i>03　//　RAPID</i><strong>速射弹仓</strong>单发装填从 25 帧缩至 13 帧</button>
+      </section><p>战斗已暂停　·　点击或按 1 / 2 / 3　·　下关重新选择</p>
+    </dialog>
+    <script src="js/refit.js"></script>
+    <link rel="stylesheet" href="css/fleet.css">
+    <link rel="stylesheet" href="css/port.css">
+    <link rel="stylesheet" href="css/command.css">
+    <script src="js/convoy.js"></script>
 </body>
 </html>

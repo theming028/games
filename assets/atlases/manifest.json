@@ -1,0 +1,1 @@
+{"version":2,"bake":"node assets/atlases/bake.cjs","frames":"frames.js","standard":"fleet1.png","half":"fleet2.png","views":["side","turn"],"maxDpr":2,"maxDprConstrained":1.25,"wakeCapacity":[240,90],"fixedHz":60}
